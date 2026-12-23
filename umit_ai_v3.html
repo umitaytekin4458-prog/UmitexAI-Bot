@@ -24,9 +24,8 @@ button{border:0;border-radius:12px;padding:14px;margin:5px 3px;font-size:16px;fo
 <p style="text-align:center">Türkçe Sesli Yapay Zekâ Asistanı</p>
 
 <div class="card">
-<label for="key">Gemini API anahtarı</label>
-<input id="key" type="password" autocomplete="off"
-placeholder="API anahtarını gir">
+
+
 
 <label for="model">Gemini modeli</label>
 <input id="model" value="gemini-2.5-flash"
@@ -150,13 +149,12 @@ function speak(text, token){
 }
 async function ask(text){
  if(busy) return;
- const key = $("key").value.trim();
+ 
  const model = $("model").value.trim();
 
- if(!key){
-  status("Önce Gemini API anahtarını gir.");
-  return;
- }
+ 
+  
+ 
  if(!model || !/^[a-zA-Z0-9._-]+$/.test(model)){
   status("Geçerli bir model adı gir.");
   return;
@@ -173,34 +171,40 @@ async function ask(text){
 
  try{
   const url =
-   "https://generativelanguage.googleapis.com/v1beta/models/" +
-   encodeURIComponent(model) + ":generateContent";
+   "https://umit-ai-v3.umitaytekin4458.workers.dev";
+
+  
 
   const response = await fetch(url,{
    method:"POST",
    headers:{
     "Content-Type":"application/json",
-    "x-goog-api-key":key
+  
    },
    body:JSON.stringify({
-    contents:[{
-     role:"user",
-     parts:[{text:
-      "Sen Ümit AI adlı Türkçe konuşan bir sesli asistansın. " +
-      "Kısa, doğal ve anlaşılır cevap ver. Soru: " + text
-     }]
-    }]
+    question: text
+
+     
+     
+  
+    
+     
+    
+
    }),
+
    signal:controller.signal
   });
 
   const data = await response.json();
   if(!response.ok){
-   throw new Error(data.error?.message || "API hatası");
+   throw new Error(data.error?.message || data.error || "API hatası");
+
   }
 
-  const answer = (data.candidates?.[0]?.content?.parts || [])
-   .map(p => p.text || "").join("").trim();
+  const answer = (data.answer || "").trim();
+
+   
 
   if(!answer) throw new Error("Boş yanıt alındı.");
   if(token !== generation) return;
