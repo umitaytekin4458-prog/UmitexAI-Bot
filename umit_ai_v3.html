@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ümit AI v3</title>
+<style>
+body{margin:0;background:#091226;color:white;font-family:Arial,sans-serif;padding:18px}
+main{max-width:650px;margin:auto}
+h1{text-align:center;color:#66e2d0}
+.card{background:#172746;border-radius:18px;padding:20px;margin:16px 0}
+input,textarea,select{box-sizing:border-box;width:100%;padding:13px;margin:9px 0;background:#08162d;color:white;border:1px solid #7284a5;border-radius:9px;font-size:16px}
+button{border:0;border-radius:12px;padding:14px;margin:5px 3px;font-size:16px;font-weight:bold;cursor:pointer}
+.start{background:#60dec5;color:#062c28}
+.stop{background:#ff7474;color:#300707}
+.send{background:#d4ddff;color:#111d41}
+#status{color:#81ebd5;font-weight:bold}
+#answer{white-space:pre-wrap;line-height:1.6}
+</style>
+</head>
+<body>
+<main>
+<h1>💜 Ümit AI v3</h1>
+<p style="text-align:center">Türkçe Sesli Yapay Zekâ Asistanı</p>
+
+<div class="card">
+<label for="key">Gemini API anahtarı</label>
+<input id="key" type="password" autocomplete="off"
+placeholder="API anahtarını gir">
+
+<label for="model">Gemini modeli</label>
+<input id="model" value="gemini-2.5-flash"
+placeholder="Model adı">
+
+<label for="voice">Türkçe ses</label>
+<select id="voice"></select>
+<small>Varsa Türkçe kadın sesini seç.</small>
+</div>
+
+<div class="card">
+<h2>🎙️ Sesli Asistan</h2>
+<button class="start" id="start">▶ BAŞLAT</button>
+<button class="stop" id="stop">■ DURDUR</button>
+<p id="status" role="status">Hazır</p>
+<p><strong>Duyulan soru:</strong></p>
+<p id="heard">Henüz soru yok.</p>
+</div>
+
+<div class="card">
+<h2>✍️ Yazılı soru</h2>
+<textarea id="question" rows="3"
+placeholder="Sorunu buraya yaz..."></textarea>
+<button class="send" id="send">🧠 Cevap oluştur ve seslendir</button>
+</div>
+
+<div class="card">
+<h2>🤖 Ümit AI Yanıtı</h2>
+<div id="answer" aria-live="polite">Henüz yanıt yok.</div>
+</div>
+
+<p><small>
+Test sürümü. X Spaces bağlantısı içermez.
+API anahtarını başkalarıyla paylaşma.
+</small></p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const SpeechRecognition =
+  window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+let running = false;
+let busy = false;
+let controller = null;
+let generation = 0;
+
+function status(text){
+ $("status").textContent = text;
+}
+
+function loadVoices(){
+ const voices = speechSynthesis.getVoices();
+ const selected = $("voice").value;
+ $("voice").replaceChildren();
+
+ const turkish = voices.filter(v =>
+  v.lang.toLowerCase().startsWith("tr"));
+
+ if(!turkish.length){
+  const o = new Option("Varsayılan ses", "");
+  $("voice").add(o);
+ }
+
+ turkish.forEach(v => {
+  const o = new Option(v.name + " (" + v.lang + ")", v.name);
+  $("voice").add(o);
+ });
+
+ if([...$("voice").options].some(o => o.value === selected)){
+  $("voice").value = selected;
+ }
+}
+
+if("speechSynthesis" in window){
+ loadVoices();
+ speechSynthesis.onvoiceschanged = loadVoices;
+}
+function listen(){
+ if(!running || busy || !recognition) return;
+ try{
+  status("🎤 Dinliyorum...");
+  recognition.start();
+ }catch(e){
+  status("Mikrofon başlatılamadı: " + e.message);
+ }
+}
+
+function speak(text, token){
+ if(!("speechSynthesis" in window)){
+  status("Seslendirme desteklenmiyor.");
+  busy = false;
+  return;
+ }
+
+ speechSynthesis.cancel();
+ const utterance = new SpeechSynthesisUtterance(text);
+ utterance.lang = "tr-TR";
+ utterance.rate = 0.95;
+
+ const voice = speechSynthesis.getVoices()
+  .find(v => v.name === $("voice").value);
+ if(voice) utterance.voice = voice;
+
+ utterance.onend = () => {
+  if(token !== generation) return;
+  busy = false;
+  if(running) setTimeout(listen, 500);
+  else status("Hazır");
+ };
+
+ utterance.onerror = () => {
+  if(token !== generation) return;
+  busy = false;
+  if(running) setTimeout(listen, 500);
+  else status("Seslendirme tamamlanamadı.");
+ };
+
+ status("🔊 Konuşuyorum...");
+ speechSynthesis.speak(utterance);
+}
+async function ask(text){
+ if(busy) return;
+ const key = $("key").value.trim();
+ const model = $("model").value.trim();
+
+ if(!key){
+  status("Önce Gemini API anahtarını gir.");
+  return;
+ }
+ if(!model || !/^[a-zA-Z0-9._-]+$/.test(model)){
+  status("Geçerli bir model adı gir.");
+  return;
+ }
+ if(!text.trim()){
+  status("Önce bir soru yaz veya söyle.");
+  return;
+ }
+
+ busy = true;
+ const token = ++generation;
+ controller = new AbortController();
+ status("🧠 Gemini yanıt hazırlıyor...");
+
+ try{
+  const url =
+   "https://generativelanguage.googleapis.com/v1beta/models/" +
+   encodeURIComponent(model) + ":generateContent";
+
+  const response = await fetch(url,{
+   method:"POST",
+   headers:{
+    "Content-Type":"application/json",
+    "x-goog-api-key":key
+   },
+   body:JSON.stringify({
+    contents:[{
+     role:"user",
+     parts:[{text:
+      "Sen Ümit AI adlı Türkçe konuşan bir sesli asistansın. " +
+      "Kısa, doğal ve anlaşılır cevap ver. Soru: " + text
+     }]
+    }]
+   }),
+   signal:controller.signal
+  });
+
+  const data = await response.json();
+  if(!response.ok){
+   throw new Error(data.error?.message || "API hatası");
+  }
+
+  const answer = (data.candidates?.[0]?.content?.parts || [])
+   .map(p => p.text || "").join("").trim();
+
+  if(!answer) throw new Error("Boş yanıt alındı.");
+  if(token !== generation) return;
+
+  $("answer").textContent = answer;
+  speak(answer,token);
+
+ }catch(e){
+  if(token !== generation) return;
+  busy = false;
+  if(e.name !== "AbortError"){
+   status("Hata: " + e.message);
+  }
+  if(running) setTimeout(listen,1500);
+ }
+}
+$("start").addEventListener("click",()=>{
+ if(!SpeechRecognition){
+  status("Bu tarayıcı ses tanımayı desteklemiyor. Yazılı soru kullan.");
+  return;
+ }
+ if(!window.isSecureContext){
+  status("Mikrofon için HTTPS üzerinden aç.");
+  return;
+ }
+ if(running) return;
+
+ recognition = new SpeechRecognition();
+ recognition.lang = "tr-TR";
+ recognition.continuous = false;
+ recognition.interimResults = false;
+
+ recognition.onresult = event => {
+  const text = event.results[0][0].transcript;
+  $("heard").textContent = text;
+  ask(text);
+ };
+
+ recognition.onerror = event => {
+  status("Mikrofon hatası: " + event.error);
+  if(event.error === "not-allowed" ||
+     event.error === "service-not-allowed"){
+   running = false;
+  }
+ };
+
+ recognition.onend = () => {
+  if(running && !busy) setTimeout(listen,700);
+ };
+
+ running = true;
+ listen();
+});
+
+$("stop").addEventListener("click",()=>{
+ running = false;
+ busy = false;
+ generation++;
+ if(controller) controller.abort();
+ if(recognition){
+  try{recognition.abort()}catch(e){}
+ }
+ if("speechSynthesis" in window) speechSynthesis.cancel();
+ status("🛑 Durduruldu.");
+});
+
+$("send").addEventListener("click",()=>{
+ if(recognition){
+  try{recognition.abort()}catch(e){}
+ }
+ ask($("question").value);
+});
+</script>
+</body>
+</html>
+
+  
